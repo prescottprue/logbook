@@ -91,7 +91,9 @@ test.describe("smoke tests", () => {
     await expectNoErrors(page);
   });
 
-  test("should allow you to create and delete a service log", async ({
+  test.use({ timezoneId: "America/Los_Angeles" });
+
+  test("should allow you to create, correct and delete a service log", async ({
     page,
   }) => {
     testEmail = generateTestEmail();
@@ -136,6 +138,13 @@ test.describe("smoke tests", () => {
     await waitForHydration(page);
     await page.getByLabel(/title/i).fill(logTitle);
     await page.getByLabel(/notes/i).fill(logNotes);
+    await page.getByLabel(/odometer/i).fill("98412");
+    await page.getByLabel(/cost/i).fill("123.45");
+    await page.getByRole("button", { name: "Minor", exact: true }).click();
+    await page.getByLabel(/shop/i).fill("Original receipt shop");
+    await page.getByLabel(/started/i).fill("2026-06-01");
+    await page.getByLabel(/completed/i).fill("2026-06-02");
+    await page.getByLabel(/ourselves/i).uncheck();
     await page.getByRole("button", { name: /save it/i }).click();
 
     // Saving lands on the dashboard with the log in "Recent work"
@@ -145,10 +154,122 @@ test.describe("smoke tests", () => {
     // Open the log detail and verify notes
     await page.getByRole("link", { name: logTitle }).click();
     await expect(page.getByText(logNotes)).toBeVisible();
+    const originalUrl = page.url();
+    const receiptBytes = Buffer.from("%PDF-1.4\nOriginal receipt bytes\n%%EOF");
+    await page.getByLabel("Add photos or PDFs to this log").setInputFiles({
+      name: "receipt.pdf",
+      mimeType: "application/pdf",
+      buffer: receiptBytes,
+    });
+    const receipt = page.getByTitle("receipt.pdf", { exact: true });
+    await expect(receipt).toBeVisible();
+    const receiptUrl = await receipt.getAttribute("href");
 
-    // Delete log (confirm dialog fires on click)
+    await page.getByRole("link", { name: "Edit", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Edit log" })).toBeVisible();
+    await page.reload();
+    await waitForHydration(page);
+    await expect(page.getByLabel("Title", { exact: true })).toHaveValue(
+      logTitle,
+    );
+    await expect(
+      page.getByRole("textbox", { name: "Notes", exact: true }),
+    ).toHaveValue(logNotes);
+    await expect(page.getByLabel(/odometer/i)).toHaveValue("98412");
+    await expect(page.getByLabel(/cost/i)).toHaveValue("123.45");
+    await expect(page.getByLabel("Job size")).toHaveValue("Minor");
+    await expect(page.getByLabel(/shop/i)).toHaveValue("Original receipt shop");
+    await expect(page.getByLabel(/started/i)).toHaveValue("2026-06-01");
+    await expect(page.getByLabel(/completed/i)).toHaveValue("2026-06-02");
+    await expect(page.getByLabel(/ourselves/i)).not.toBeChecked();
+
+    await page.getByLabel("Title", { exact: true }).fill("   ");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByRole("alert")).toHaveText("Title is required");
+    await expect(page.getByLabel(/notes/i)).toHaveValue(logNotes);
+    const correctedTitle = `Corrected ${logTitle}`;
+    await page.getByLabel("Title", { exact: true }).fill(correctedTitle);
+    await page
+      .getByRole("textbox", { name: "Notes", exact: true })
+      .fill("Corrected receipt notes");
+    await page.getByLabel(/cost/i).fill("98.76");
+    await page.getByLabel(/odometer/i).fill("98421");
+    await page.getByLabel("Job size").fill("Legacy receipt category");
+    await page.getByLabel(/shop/i).fill("Corrected receipt shop");
+    await page.getByLabel(/started/i).fill("2026-06-03");
+    await page.getByLabel(/completed/i).fill("2026-06-04");
+    await page.getByLabel(/ourselves/i).check();
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page).toHaveURL(originalUrl);
+    await page.reload();
+    await expect(
+      page.getByRole("heading", { name: correctedTitle }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Corrected receipt notes", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText("$98.76", { exact: true })).toBeVisible();
+    await expect(page.getByText("98,421 mi", { exact: true })).toBeVisible();
+    await expect(receipt).toHaveAttribute("href", receiptUrl ?? "");
+    const response = await page.request.get(receiptUrl ?? "");
+    expect(response.ok()).toBeTruthy();
+    expect(await response.body()).toEqual(receiptBytes);
+
+    await page.getByRole("link", { name: "Edit", exact: true }).click();
+    await expect(page.getByLabel("Title", { exact: true })).toHaveValue(
+      correctedTitle,
+    );
+    await expect(page.getByLabel(/notes/i)).toHaveValue(
+      "Corrected receipt notes",
+    );
+    await expect(page.getByLabel(/cost/i)).toHaveValue("98.76");
+    await expect(page.getByLabel(/odometer/i)).toHaveValue("98421");
+    await expect(page.getByLabel("Job size")).toHaveValue(
+      "Legacy receipt category",
+    );
+    await expect(page.getByLabel(/shop/i)).toHaveValue(
+      "Corrected receipt shop",
+    );
+    await expect(page.getByLabel(/started/i)).toHaveValue("2026-06-03");
+    await expect(page.getByLabel(/completed/i)).toHaveValue("2026-06-04");
+    await expect(page.getByLabel(/ourselves/i)).toBeChecked();
+    await page.getByLabel("Title", { exact: true }).fill("Discard this change");
+    await page.getByRole("link", { name: "Cancel", exact: true }).click();
+    await expect(page).toHaveURL(originalUrl);
+    await expect(
+      page.getByRole("heading", { name: correctedTitle }),
+    ).toBeVisible();
+
+    await page.getByRole("link", { name: "Edit", exact: true }).click();
+    for (const name of [
+      "notes",
+      "cost",
+      "odometer",
+      "type",
+      "shopName",
+      "serviceStartedAt",
+    ]) {
+      await page.locator(`[name="${name}"]`).fill("");
+    }
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page).toHaveURL(originalUrl);
+    await page.getByRole("link", { name: "Edit", exact: true }).click();
+    for (const name of [
+      "notes",
+      "cost",
+      "odometer",
+      "type",
+      "shopName",
+      "serviceStartedAt",
+    ]) {
+      await expect(page.locator(`[name="${name}"]`)).toHaveValue("");
+    }
+    await page.getByRole("link", { name: "Cancel", exact: true }).click();
+    await expect(receipt).toBeVisible();
+
+    // Delete the same row; an accidental duplicate would prevent the empty state.
     page.on("dialog", (dialog) => dialog.accept());
-    await page.getByRole("button", { name: /delete/i }).click();
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
 
     // Verify empty state again
     await expect(page.getByText(/nothing logged yet/i)).toBeVisible();
