@@ -51,7 +51,14 @@ jobs:
           node-version: 24
 
       - name: Evaluate
-        run: node scripts/merge-gate/run.mjs
+        # Review events run this file from the PR, but the script always comes
+        # from the default branch; before the gate lands there, skip cleanly.
+        run: |
+          if [ ! -f scripts/merge-gate/run.mjs ]; then
+            echo "::notice::Merge gate is not on the default branch yet; skipping."
+            exit 0
+          fi
+          node scripts/merge-gate/run.mjs
         env:
           GITHUB_TOKEN: ${{ github.token }}
           MERGE_GATE_TOKEN: ${{ secrets.MERGE_GATE_TOKEN }}
