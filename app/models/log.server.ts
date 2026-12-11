@@ -87,6 +87,54 @@ export async function createLog(input: NewLog) {
   return log;
 }
 
+export type LogEditFields = Pick<
+  Log,
+  | "title"
+  | "notes"
+  | "type"
+  | "cost"
+  | "odometer"
+  | "serviceStartedAt"
+  | "servicedAt"
+  | "selfService"
+  | "mechanicId"
+>;
+
+export async function updateLog({
+  id,
+  userId,
+  vehicleId,
+  title,
+  notes,
+  type,
+  cost,
+  odometer,
+  serviceStartedAt,
+  servicedAt,
+  selfService,
+  mechanicId,
+}: Pick<Log, "id" | "userId" | "vehicleId"> & LogEditFields) {
+  await requireVehicleAccess({ vehicleId, userId });
+  const db = await getDb();
+  const [log] = await db
+    .update(logs)
+    .set({
+      title,
+      notes,
+      type,
+      cost,
+      odometer,
+      serviceStartedAt,
+      servicedAt,
+      selfService,
+      mechanicId,
+    })
+    .where(and(eq(logs.id, id), eq(logs.vehicleId, vehicleId)))
+    .returning();
+  if (!log) throw new Error("Log not found");
+  return log;
+}
+
 export async function deleteLog({
   id,
   userId,

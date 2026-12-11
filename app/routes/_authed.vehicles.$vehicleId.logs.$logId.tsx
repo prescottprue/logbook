@@ -1,5 +1,6 @@
 import {
   createFileRoute,
+  Link,
   notFound,
   useNavigate,
   useParams,
@@ -178,13 +179,22 @@ function LogDetail() {
             {log.authorName ? ` · logged by ${log.authorName}` : ""}
           </div>
         </div>
-        <button
-          type="button"
-          onClick={onDelete}
-          className="shrink-0 text-sm text-danger hover:underline"
-        >
-          Delete
-        </button>
+        <div className="flex shrink-0 items-center gap-4">
+          <Link
+            to="/vehicles/$vehicleId/logs/$logId/edit"
+            params={{ vehicleId, logId }}
+            className="inline-flex min-h-11 items-center text-sm font-semibold text-accent hover:underline"
+          >
+            Edit
+          </Link>
+          <button
+            type="button"
+            onClick={onDelete}
+            className="text-sm text-danger hover:underline"
+          >
+            Delete
+          </button>
+        </div>
       </div>
       {log.notes ? (
         <p className="mt-4 whitespace-pre-wrap text-ink">{log.notes}</p>
