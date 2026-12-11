@@ -285,6 +285,20 @@ See `AGENTS.md` for the full project context each agent reads.
    title (`feat:`, `fix:`, `chore:`, etc.). The issue auto-closes via
    `Closes #<number>` and `deploy.yml` ships the change to Cloudflare.
 
+### Merge gate (Factory PRs)
+
+PRs opened by the Mastra Factory (`mastra-platform[bot]`) go through the
+**merge gate** (`.github/workflows/merge-gate.yml`). When the Factory's own
+review approves the current head commit and no escalation rule fires, the gate
+turns on squash auto-merge, and GitHub merges once CI is green. Large PRs,
+sensitive paths (migrations, auth, MCP, deploy config, `.github`,
+dependencies), destructive migration SQL, or a reviewer "Needs a decision" get
+the `needs-human` label and a review request instead; an approving review on
+the current head lets them through. `do-not-merge` always blocks. Policy lives
+in `.github/merge-gate.json`; details in `scripts/merge-gate/README.md`.
+Automerge only happens when the `AUTOMERGE_ENABLED` repo variable is `true`;
+otherwise the gate runs in shadow mode and only reports.
+
 ### Re-groom or reset an issue
 
 Comment `/groom` on any issue to strip existing status labels and re-run

@@ -1,0 +1,58 @@
+{
+  "$comment": "Merge gate policy for Factory PRs. See scripts/merge-gate/README.md. Changes to this file (anything under .github/) always need a human review.",
+  "factoryAuthors": ["mastra-platform[bot]"],
+  "factorySearchAuthor": "app/mastra-platform",
+  "reviewerLogins": ["mastra-platform[bot]"],
+  "humanApprovers": ["prescottprue"],
+  "escalateLabel": "needs-human",
+  "blockLabels": ["do-not-merge"],
+  "maxChangedLines": 400,
+  "maxChangedFiles": 15,
+  "maxAutomergesPerDay": 3,
+  "sizeExclude": [
+    "**/*.test.ts",
+    "**/*.test.tsx",
+    "**/*.test.mjs",
+    "e2e/**",
+    "package-lock.json"
+  ],
+  "sensitivePaths": {
+    "database": [
+      "app/db/migrations/**",
+      "app/db/schema.ts",
+      "drizzle.config.ts"
+    ],
+    "auth and access": [
+      "app/auth/**",
+      "app/models/member.server.ts",
+      "app/mcp/**",
+      "server.ts",
+      "app/routes/authorize.tsx",
+      "app/google/**"
+    ],
+    "infra and deploy": [
+      "wrangler.jsonc",
+      ".github/**",
+      "Dockerfile",
+      "docker/**",
+      "app/db/client.ts",
+      "app/storage.server.ts",
+      "scripts/merge-gate/**"
+    ],
+    "guardrails and dependencies": [
+      "biome.json",
+      "CLAUDE.md",
+      "AGENTS.md",
+      "package.json"
+    ]
+  },
+  "migrationPaths": ["app/db/migrations/**/*.sql"],
+  "destructiveSql": [
+    "\\bDROP\\b",
+    "\\bRENAME\\b",
+    "\\bALTER\\s+COLUMN\\b[^;]*\\bTYPE\\b",
+    "\\bSET\\s+NOT\\s+NULL\\b",
+    "\\bTRUNCATE\\b",
+    "\\bDELETE\\s+FROM\\b"
+  ]
+}
