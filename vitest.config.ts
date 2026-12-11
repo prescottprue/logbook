@@ -13,7 +13,10 @@ export default defineConfig(({ mode }) => {
     test: {
       globals: true,
       environment: "happy-dom",
-      include: ["app/**/*.{test,spec}.{ts,tsx}"],
+      include: [
+        "app/**/*.{test,spec}.{ts,tsx}",
+        "scripts/merge-gate/**/*.test.mjs",
+      ],
     },
   };
 });

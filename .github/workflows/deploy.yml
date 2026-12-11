@@ -6,9 +6,12 @@ on:
       - main
       - dev
 
+# Queue deploys instead of cancelling them: a cancelled run can stop between
+# `db:migrate` and `wrangler deploy`, leaving prod schema and code out of step.
+# Matters once merge-gate automerges several PRs in a row.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read

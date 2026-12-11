@@ -322,6 +322,7 @@ See the README "Pit Lane" section for the full flow and issue labels.
 | `build-issue.yml` | `/build` comment | Routes to `build-next.yml` |
 | `test-driver.yml` | `test-drive` label or `/test-drive` comment | Posts a UX/a11y test plan |
 | `claude-review.yml` | `@claude` mention | Code review |
+| `merge-gate.yml` | Factory PR events, comments, reviews | Sets `merge-gate` status; automerges approved Factory PRs or escalates with `needs-human` (policy: `.github/merge-gate.json`, logic: `scripts/merge-gate/`, shadow unless `AUTOMERGE_ENABLED=true`) |
 
 Agent persona docs (`SERVICE_WRITER.md`, `CHIEF_MECHANIC.md`, etc.)
 describe each role's protocol — they still reference the old
@@ -334,6 +335,13 @@ Remix/Prisma stack in places and are queued for a refresh pass.
   fallback wiring. Tracked for the self-host image release.
 
 ## Deploy & ops gotchas (learned the hard way)
+
+- **Merges to `main` must not use `GITHUB_TOKEN`.** A push made with the
+  default Actions token doesn't trigger other workflows, so `deploy.yml` would
+  silently skip. The merge gate enables auto-merge with the `MERGE_GATE_TOKEN`
+  secret (a PAT) for that reason, and refuses to merge without it.
+- **`deploy.yml` queues, never cancels.** `cancel-in-progress: false` so a
+  second merge can't kill a run between `db:migrate` and `wrangler deploy`.
 
 - **A new wrangler binding needs matching deploy-token perms.** `deploy.yml`
   authenticates with the `CLOUDFLARE_API_TOKEN` GitHub secret. Adding any
