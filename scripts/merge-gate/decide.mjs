@@ -190,14 +190,7 @@ export function humanApproval({ reviews, humanApprovers, headSha }) {
  * - `escalate` needs a human approval of the current head
  * - `pass`     safe to automerge
  */
-export function decide({
-  pr,
-  files,
-  comments,
-  reviews,
-  config,
-  mergedToday = 0,
-}) {
+export function decide({ pr, files, comments, reviews, config, mergedToday }) {
   const headSha = pr.head.sha.toLowerCase();
   const labels = (pr.labels ?? []).map((l) =>
     typeof l === "string" ? l : l.name,
@@ -286,7 +279,13 @@ export function decide({
   )) {
     reasons.push(`Destructive SQL: \`${hit}\``);
   }
-  if (mergedToday >= config.maxAutomergesPerDay) {
+  if (mergedToday === null || mergedToday === undefined) {
+    // Fail closed: if today's merges can't be counted, the limit can't be
+    // verified, so a person decides.
+    reasons.push(
+      "Could not verify the daily automerge limit (merge count unavailable).",
+    );
+  } else if (mergedToday >= config.maxAutomergesPerDay) {
     reasons.push(
       `Daily automerge limit reached (${mergedToday}/${config.maxAutomergesPerDay}).`,
     );
@@ -317,5 +316,62 @@ export function decide({
     outcome: "pass",
     reasons: [],
     summary: `Factory approved ${short}; no escalation rules fired.`,
+  };
+}
+
+const LIVE_STATUS = {
+  skip: "success",
+  pass: "success",
+  pending: "pending",
+  block: "failure",
+  escalate: "failure",
+};
+
+/**
+ * Turn a decision into side effects. Order matters to the runner: disable
+ * auto-merge first, then publish the status, then enable auto-merge.
+ *
+ * - Non-Factory PRs (`skip`) are never touched beyond a passing status.
+ * - Shadow mode (`enabled` false) is the kill switch: it disarms any
+ *   auto-merge already on a Factory PR, and only then reports success.
+ * - Live mode disarms auto-merge on anything but `pass`, and arms it on
+ *   `pass` only with a merge token (GITHUB_TOKEN merges skip deploy.yml).
+ */
+export function planActions({
+  outcome,
+  summary,
+  enabled,
+  autoMergeOn,
+  hasMergeToken,
+}) {
+  if (outcome === "skip") {
+    return {
+      disableAutoMerge: false,
+      enableAutoMerge: false,
+      status: { state: "success", description: summary },
+    };
+  }
+  if (!enabled) {
+    return {
+      disableAutoMerge: autoMergeOn,
+      enableAutoMerge: false,
+      status: { state: "success", description: `[shadow] ${summary}` },
+    };
+  }
+  if (outcome === "pass" && !autoMergeOn && !hasMergeToken) {
+    return {
+      disableAutoMerge: false,
+      enableAutoMerge: false,
+      status: {
+        state: "failure",
+        description:
+          "MERGE_GATE_TOKEN secret is missing; cannot enable auto-merge.",
+      },
+    };
+  }
+  return {
+    disableAutoMerge: autoMergeOn && outcome !== "pass",
+    enableAutoMerge: outcome === "pass" && !autoMergeOn,
+    status: { state: LIVE_STATUS[outcome], description: summary },
   };
 }

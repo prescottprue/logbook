@@ -8,7 +8,7 @@
 // It never checks out or runs PR code. See scripts/merge-gate/README.md.
 
 import { readFileSync } from "node:fs";
-import { decide } from "./decide.mjs";
+import { decide, planActions } from "./decide.mjs";
 
 const API = process.env.GITHUB_API_URL ?? "https://api.github.com";
 const REPO = process.env.GITHUB_REPOSITORY;
@@ -90,8 +90,9 @@ async function mergedToday(config) {
     );
     return res.total_count ?? 0;
   } catch (err) {
+    // null makes decide() escalate: an unverifiable limit fails closed.
     console.warn(`Could not count today's merges: ${err.message}`);
-    return 0;
+    return null;
   }
 }
 
@@ -209,22 +210,27 @@ async function main() {
     JSON.stringify({ number, headSha, enabled: ENABLED, ...result }, null, 2),
   );
 
-  const prefix = ENABLED ? "" : "[shadow] ";
-  const state = !ENABLED
-    ? "success"
-    : {
-        skip: "success",
-        pass: "success",
-        pending: "pending",
-        block: "failure",
-        escalate: "failure",
-      }[result.outcome];
-  await setStatus(headSha, state, `${prefix}${result.summary}`);
+  if (result.outcome === "skip") {
+    await setStatus(headSha, "success", result.summary);
+    return;
+  }
 
-  if (result.outcome === "skip") return;
+  const plan = planActions({
+    outcome: result.outcome,
+    summary: result.summary,
+    enabled: ENABLED,
+    autoMergeOn: Boolean(pr.auto_merge),
+    hasMergeToken: Boolean(MERGE_TOKEN),
+  });
 
-  const autoMergeOn = Boolean(pr.auto_merge);
-  const mutationToken = MERGE_TOKEN || TOKEN;
+  // Disarm before publishing any status so a passing status never coexists
+  // with stale auto-merge authorization.
+  if (plan.disableAutoMerge) {
+    await graphql(DISABLE_AUTO_MERGE, { id: pr.node_id }, MERGE_TOKEN || TOKEN);
+    console.log("Disabled auto-merge.");
+  }
+
+  await setStatus(headSha, plan.status.state, plan.status.description);
 
   if (result.outcome === "escalate") {
     if (!pr.labels.some((l) => l.name === config.escalateLabel)) {
@@ -249,22 +255,7 @@ async function main() {
     }
   }
 
-  if (result.outcome !== "pass" && autoMergeOn) {
-    await graphql(DISABLE_AUTO_MERGE, { id: pr.node_id }, mutationToken);
-    console.log("Disabled auto-merge.");
-  }
-
-  if (result.outcome === "pass" && ENABLED && !autoMergeOn) {
-    if (!MERGE_TOKEN) {
-      // GITHUB_TOKEN merges don't trigger deploy.yml, so refuse rather than
-      // merge without a production deploy.
-      await setStatus(
-        headSha,
-        "failure",
-        "MERGE_GATE_TOKEN secret is missing; cannot enable auto-merge.",
-      );
-      throw new Error("MERGE_GATE_TOKEN is not set.");
-    }
+  if (plan.enableAutoMerge) {
     await graphql(
       ENABLE_AUTO_MERGE,
       {

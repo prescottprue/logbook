@@ -9,10 +9,12 @@ name: Merge gate
 on:
   pull_request_target:
     types: [opened, synchronize, reopened, labeled, unlabeled, ready_for_review]
+  # Re-evaluate whenever a verdict or approval could change or disappear:
+  # a deleted verdict comment or an edited review must revoke a pass.
   issue_comment:
-    types: [created, edited]
+    types: [created, edited, deleted]
   pull_request_review:
-    types: [submitted, dismissed]
+    types: [submitted, edited, dismissed]
   workflow_dispatch:
     inputs:
       pr:

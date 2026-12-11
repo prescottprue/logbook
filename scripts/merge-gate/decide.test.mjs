@@ -6,6 +6,7 @@ import {
   globToRegExp,
   humanApproval,
   parseVerdict,
+  planActions,
 } from "./decide.mjs";
 
 const config = JSON.parse(
@@ -73,6 +74,7 @@ function run(input) {
     comments: [verdictComment(approveBody)],
     reviews: [],
     config,
+    mergedToday: 0,
     ...input,
   });
 }
@@ -213,6 +215,35 @@ describe("decide", () => {
     expect(run({ mergedToday: 3 }).outcome).toBe("escalate");
   });
 
+  it("fails closed when today's merge count is unavailable", () => {
+    const r = run({ mergedToday: null });
+    expect(r.outcome).toBe("escalate");
+    expect(r.reasons[0]).toMatch(/Could not verify the daily automerge limit/);
+  });
+
+  it("revokes a pass when the approving verdict is deleted or edited", () => {
+    // Deleted: only an older-head approval remains.
+    const old = approveBody.replace(HEAD, "c".repeat(40));
+    expect(run({ comments: [verdictComment(old)] }).outcome).toBe("pending");
+    // Edited in place to request changes.
+    const edited = {
+      ...verdictComment(approveBody.replace("approve", "request changes")),
+      updated_at: "2026-12-10T12:00:00Z",
+    };
+    expect(run({ comments: [edited] }).outcome).toBe("block");
+  });
+
+  it("revokes a human approval that is dismissed", () => {
+    const files = [file("app/auth/session.server.ts", 5)];
+    const dismissed = {
+      user: { login: "prescottprue" },
+      state: "DISMISSED",
+      commit_id: HEAD,
+      submitted_at: "2026-12-10T12:00:00Z",
+    };
+    expect(run({ files, reviews: [dismissed] }).outcome).toBe("escalate");
+  });
+
   it("passes an escalated PR once a human approves the current head", () => {
     const files = [file("app/auth/session.server.ts", 5)];
     const approve = (commit_id, at = "2026-12-10T12:00:00Z") => ({
@@ -257,5 +288,88 @@ describe("humanApproval", () => {
         headSha: HEAD,
       }),
     ).toBeNull();
+  });
+});
+
+describe("planActions", () => {
+  const base = { summary: "s", hasMergeToken: true };
+
+  it("never touches non-Factory PRs", () => {
+    const p = planActions({
+      ...base,
+      outcome: "skip",
+      enabled: true,
+      autoMergeOn: true,
+    });
+    expect(p).toMatchObject({
+      disableAutoMerge: false,
+      enableAutoMerge: false,
+    });
+    expect(p.status.state).toBe("success");
+  });
+
+  it("kill switch: shadow mode disarms existing auto-merge before reporting success", () => {
+    for (const outcome of ["pass", "pending", "block", "escalate"]) {
+      const p = planActions({
+        ...base,
+        outcome,
+        enabled: false,
+        autoMergeOn: true,
+      });
+      expect(p.disableAutoMerge).toBe(true);
+      expect(p.enableAutoMerge).toBe(false);
+      expect(p.status).toEqual({ state: "success", description: "[shadow] s" });
+    }
+  });
+
+  it("live mode arms auto-merge only on pass", () => {
+    expect(
+      planActions({
+        ...base,
+        outcome: "pass",
+        enabled: true,
+        autoMergeOn: false,
+      }),
+    ).toMatchObject({
+      enableAutoMerge: true,
+      disableAutoMerge: false,
+      status: { state: "success" },
+    });
+    expect(
+      planActions({
+        ...base,
+        outcome: "pass",
+        enabled: true,
+        autoMergeOn: true,
+      }),
+    ).toMatchObject({ enableAutoMerge: false, disableAutoMerge: false });
+  });
+
+  it("live mode disarms auto-merge on anything but pass", () => {
+    for (const [outcome, state] of [
+      ["pending", "pending"],
+      ["block", "failure"],
+      ["escalate", "failure"],
+    ]) {
+      expect(
+        planActions({ ...base, outcome, enabled: true, autoMergeOn: true }),
+      ).toMatchObject({
+        disableAutoMerge: true,
+        enableAutoMerge: false,
+        status: { state },
+      });
+    }
+  });
+
+  it("refuses to arm without a merge token", () => {
+    const p = planActions({
+      ...base,
+      outcome: "pass",
+      enabled: true,
+      autoMergeOn: false,
+      hasMergeToken: false,
+    });
+    expect(p.enableAutoMerge).toBe(false);
+    expect(p.status.state).toBe("failure");
   });
 });

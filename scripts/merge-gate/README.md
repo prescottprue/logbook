@@ -40,7 +40,13 @@ escalated it needs a human approval of its final head (or the label removed).
   merges made with it don't trigger `deploy.yml`.
 - Variable `AUTOMERGE_ENABLED`: unset → shadow mode (status always `success`
   prefixed `[shadow]`, labels and a sticky comment show what it would do).
-  `true` → live. Unsetting it is the kill switch.
+  `true` → live. Unsetting it is the kill switch: on a Factory PR's next
+  event the gate disarms any auto-merge already on it. To stop an
+  already-armed PR right away, run the workflow by hand (`workflow_dispatch`
+  with its PR number).
+- Fail-closed: if today's merge count can't be read, the PR escalates instead
+  of passing. A deleted verdict comment, an edited review, or a dismissed
+  approval re-runs the gate and revokes a pass.
 - `main` ruleset: require status checks `lint · typecheck · test` and
   `merge-gate`; squash-only merges.
 
